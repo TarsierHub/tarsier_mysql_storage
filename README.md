@@ -41,7 +41,11 @@ A simple and flexible library for managing MySQL databases (*using mysql_client 
 - **MySQL database** integration using the `mysql_client` package.
 - **Dynamic table** management with `BaseTable`.
 - **Automated table creation** and schema management.
-- **CRUD operations** with reusable query generation.
+- **CRUD operations** with safe, parameterized query generation.
+- **Filtering, sorting, pagination and counting** (`where`, `paginate`, `count`).
+- **Bulk inserts and upserts** (`createMany`, `upsert`).
+- **Transactions** and **raw queries**.
+- **Backup and restore** with progress reporting.
 - Clear table and reset auto-increment support.
 
 ## 🚀 Getting Started
@@ -49,12 +53,15 @@ A simple and flexible library for managing MySQL databases (*using mysql_client 
 Add the package to your `pubspec.yaml`:
 ```yaml
 dependencies:
-  tarsier_mysql_storage: ^1.0.3
+  tarsier_mysql_storage: ^1.1.0
 ```
 Run the following command:
 ```bash
-flutter pub get
+dart pub get   # or: flutter pub get
 ```
+
+> This package uses `dart:io` sockets, so it runs on Android, iOS, Windows,
+> macOS and Linux (not on the web).
 
 
 ## 📒 Usage
@@ -80,7 +87,8 @@ class User extends BaseTableModel {
 
   factory User.fromMap(Map<String, dynamic> map) {
     return User(
-      id: map['id'] as int?,
+      // Values are strings unless `typedResults: true` is set in MySQLConfig.
+      id: int.tryParse('${map['id']}'),
       name: map['name'] as String,
       email: map['email'] as String,
       createdAt: DateTime.parse(map['created_at'] as String),
@@ -93,7 +101,7 @@ class User extends BaseTableModel {
       'id': id,
       'name': name,
       'email': email,
-      'created_at': createdAt.toIso8601String(),
+      'created_at': createdAt, // DateTime values are converted for MySQL
     };
   }
 
@@ -136,6 +144,8 @@ void main() async {
       userName: 'root',
       password: 'password',
       databaseName: 'tarsier_mysql_storage',
+      // secure: true,          // TLS, required by MySQL 8's default auth
+      // typedResults: true,    // rows with int/double/bool instead of strings
     ),
     tables: [
       UserTable(),
@@ -157,7 +167,7 @@ void main() async {
   // Fetch all users
   final users = await userTable.all();
   for (var user in users) {
-    print('User: ${user.name}, Password: ${user.email}');
+    print('User: ${user.name}, Email: ${user.email}');
   }
 
   // Update a user
@@ -184,6 +194,68 @@ NOTE: Above code uses `createObject` and `updateObject` that inserts a model obj
 
 </details>
 
+- ### Query, Filter and Paginate
+Condition maps match columns by equality; a `null` value matches `IS NULL` and a `List` matches `IN (...)`. Table and column names are quoted and values are always bound as parameters.
+```dart
+final userTable = UserTable();
+
+final user = await userTable.find(1);                        // by primary key
+final admins = await userTable.where(
+  {'role_id': [1, 2], 'deleted_at': null},
+  orderBy: {'created_at': SortOrder.desc},
+  limit: 10,
+);
+final page = await userTable.paginate(page: 2, perPage: 20);
+final total = await userTable.count({'active': 1});
+final names = await userTable.whereMaps({}, columns: ['id', 'name']);
+```
+
+- ### Bulk Insert, Upsert, Update and Delete Many
+```dart
+await userTable.createObjects([userA, userB, userC]);       // one statement
+await userTable.upsert({'email': 'ann@example.com', 'name': 'Ann'}); // needs a unique key
+await userTable.updateWhere({'role_id': 3}, {'active': 0});
+await userTable.deleteWhere({'active': 0});
+```
+
+- ### Table Options
+```dart
+class PostTable extends BaseTable<Post> {
+  PostTable()
+      : super(
+          tableName: 'posts',
+          schema: Post.schema,
+          fromMap: Post.fromMap,
+          toMap: (post) => post.toMap(),
+          primaryKey: 'uuid',                       // default: 'id'
+          constraints: [
+            'UNIQUE KEY uq_posts_slug (slug)',
+            'FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE',
+          ],
+          tableOptions: 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4',
+        );
+}
+```
+
+- ### Transactions and Raw Queries
+```dart
+final storage = TarsierMySQLStorage();
+
+// Commits when the callback completes, rolls back when it throws.
+await storage.transaction(() async {
+  final id = await UserTable().create({'name': 'Ann', 'email': 'ann@example.com'});
+  await ProfileTable().create({'user_id': id.toInt()});
+});
+
+final rows = await storage.query(
+  'SELECT name FROM users WHERE email LIKE :pattern',
+  {'pattern': '%@example.com'},
+);
+final result = await storage.execute('UPDATE users SET active = :a', {'a': 1});
+print(result.affectedRows);
+```
+Operations on the shared connection run one at a time, so it is safe to start several of them concurrently (for example with `Future.wait`).
+
 - ### Backup the Database
 The `backup` function saves the current database structure and data to a `.sql` file. You can optionally include database-level commands like `DROP DATABASE`, `CREATE DATABASE`, and `USE`.
 
@@ -195,6 +267,8 @@ Additionally, the `onProgress` callback provides updates about the current step,
   await storage.backup(
     'backup.sql',
     includeDatabaseStructure: true, // Include database DROP, CREATE, and USE commands
+    includeData: true,              // false exports only the table schemas
+    // tables: ['users', 'roles'],  // only some tables (all by default)
     onProgress: (currentStep, totalSteps, message) {
       final percentage = (currentStep / totalSteps * 100).toStringAsFixed(1);
       print('$message ($currentStep / $totalSteps, $percentage%)');
@@ -216,6 +290,8 @@ The `restore` function restores a previously backed-up database from a `.sql` fi
     },
   );
 ```
+Use `storage.dump()` to get the backup as a `String`, and `storage.restoreFromString(sql)` to run a script you already have in memory. Restore understands semicolons inside strings and comments, and `DELIMITER` blocks.
+
 On backup and restore operations with `onProgress` callback has its benefits;
   - `Real-Time Feedback`: Keeps the user informed about the progress of long-running operations.
   - `Error Localization`: If an error occurs during the operation, the progress updates make it easier to identify the problematic step or SQL statement.

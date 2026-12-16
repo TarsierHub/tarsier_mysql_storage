@@ -1,0 +1,27 @@
+# Files excluded from the published package.
+# A .pubignore replaces .gitignore for pub, so the relevant entries are repeated.
+
+# Pub / build output
+.dart_tool/
+.packages
+build/
+pubspec.lock
+doc/api/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# Secrets and local environment
+.env*
+
+# IDE and tooling
+.idea/
+.vscode/
+*.iml
+.github/
+.metadata
+
+# Leftover Flutter app scaffolding (this is a pure Dart package)
+/android/
+
+# Backups produced by running the example
+*.sql

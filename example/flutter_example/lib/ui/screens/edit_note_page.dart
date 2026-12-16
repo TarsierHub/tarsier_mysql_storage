@@ -82,7 +82,7 @@ class _AddEditNotePageState extends State<AddEditNotePage> {
         await addNote();
       }
 
-      if (!context.mounted) return;
+      if (!mounted) return;
       Navigator.of(context).pop();
     }
   }

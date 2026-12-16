@@ -1,17 +1,12 @@
-# This workflow uses actions that are not certified by GitHub.
-# They are provided by a third-party and are governed by
-# separate terms of service, privacy policy, and support
-# documentation.
-
 name: Dart CI
 
 on:
   push:
     branches: [ "master" ]
-    paths-ignore: [ '**.md', 'example/**' ]
+    paths-ignore: [ '**.md', 'example/flutter_example/**' ]
   pull_request:
     branches: [ "master" ]
-    paths-ignore: [ '**.md', 'example/**' ]
+    paths-ignore: [ '**.md', 'example/flutter_example/**' ]
   schedule:
     # Runs at 00:00 UTC on the 1, 8, 15, 22 and 29th of every month.
     - cron: '0 0 */7 * *'
@@ -20,22 +15,59 @@ on:
 jobs:
   build-dart:
     runs-on: ubuntu-latest
-    
+
     strategy:
+      fail-fast: false
       matrix:
-        sdk: [ beta, stable, 3.2.1 ]
+        sdk: [ 3.8.0, stable, beta ]
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: tarsier_mysql_storage_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -proot"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Setup Dart
-        uses: dart-lang/setup-dart@v1.6.0
+        uses: dart-lang/setup-dart@v1
         with:
           sdk: ${{ matrix.sdk }}
 
       - name: Print Dart version
         run: dart --version
 
-      - name: Format code
-        #if: ${{ matrix.sdk == 'stable' }}
-        run: dart format .
+      - name: Install dependencies
+        run: dart pub get
+
+      - name: Verify formatting
+        if: ${{ matrix.sdk == 'stable' }}
+        run: dart format --output=none --set-exit-if-changed lib test example/main.dart
+
+      - name: Analyze project source
+        run: dart analyze --fatal-infos lib test example/main.dart
+
+      - name: Run tests
+        env:
+          MYSQL_HOST: 127.0.0.1
+          MYSQL_PORT: 3306
+          MYSQL_USER: root
+          MYSQL_PASSWORD: root
+          MYSQL_DATABASE: tarsier_mysql_storage_test
+          # MySQL 8 uses caching_sha2_password, which mysql_client only
+          # supports over TLS (the server's self-signed certificate is fine).
+          MYSQL_SECURE: 'true'
+        run: dart test
+
+      - name: Validate package
+        if: ${{ matrix.sdk == 'stable' }}
+        run: dart pub publish --dry-run

@@ -1,6 +1,6 @@
 name: tarsier_mysql_storage
-description: A simple and flexible library for managing MySQL databases in Dart and Flutter applications.
-version: 1.0.3
+description: A simple and flexible library for managing MySQL databases in Dart and Flutter applications, with CRUD, filtering, pagination, transactions, backup and restore.
+version: 1.1.0
 homepage: https://github.com/marianz-bonfire/tarsier_mysql_storage
 repository: https://github.com/marianz-bonfire/tarsier_mysql_storage
 issue_tracker: https://github.com/marianz-bonfire/tarsier_mysql_storage/issues
@@ -9,30 +9,26 @@ topics:
   - tarsier
   - storage
   - mysql
+  - database
+  - sql
 
-# This package supports all platforms listed below.
+# Uses dart:io sockets, so every platform except the web is supported.
 platforms:
   android:
   ios:
   windows:
   linux:
   macos:
+
 environment:
-  sdk: ">=3.0.0 <4.0.0"
+  sdk: ^3.8.0
 
-# Add regular dependencies here.
 dependencies:
-  flutter:
-    sdk: flutter
-
   mysql_client: ^0.0.27
-  
-dev_dependencies:
-  flutter_test:
-    sdk: flutter
 
-  lints: ^5.1.1
-  test: ^1.24.0
+dev_dependencies:
+  lints: ^6.1.0
+  test: ^1.26.0
 
 screenshots:
   - description: The package logo.
